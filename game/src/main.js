@@ -4,10 +4,10 @@
 // drives it and hands each frame to render.js.
 
 import { ARENA_WIDTH, ARENA_HEIGHT } from './config.js';
-import { createWorld, startRun, updateWorld, detonateBomb } from './world.js';
+import { createWorld, startRun, updateWorld, detonateBomb, chooseUpgrade } from './world.js';
 import { InputTracker } from './input.js';
 import { SoundBank } from './audio.js';
-import { drawWorld, drawHud, drawTitleScreen, drawPausedScreen, drawGameOverScreen } from './render.js';
+import { drawWorld, drawHud, drawTitleScreen, drawPausedScreen, drawGameOverScreen, drawUpgradeScreen } from './render.js';
 import { parseShotQuery, createShotWorld } from './shots.js';
 
 const canvas = document.getElementById('game');
@@ -29,10 +29,33 @@ function controlsFromInput() {
     mouseY: input.mouseY,
     mouseHeld: input.mouseHeld,
     bombPressed: input.wasPressed('Space') || input.wasPressed('KeyB'),
+    dashPressed: input.wasPressed('ShiftLeft') || input.wasPressed('ShiftRight'),
     moveVector() {
       return input.moveVector();
     },
   };
+}
+
+// Upgrade draft cards sit in three fixed slots; a click on one picks it.
+const DRAFT_CARD_BOUNDS = [
+  { x: 190, y: 250, w: 280, h: 220 },
+  { x: 500, y: 250, w: 280, h: 220 },
+  { x: 810, y: 250, w: 280, h: 220 },
+];
+
+function handleUpgradeKeys() {
+  if (input.wasPressed('Digit1')) chooseUpgrade(world, 0, sounds);
+  else if (input.wasPressed('Digit2')) chooseUpgrade(world, 1, sounds);
+  else if (input.wasPressed('Digit3')) chooseUpgrade(world, 2, sounds);
+  else if (input.wasMouseClicked()) {
+    for (let i = 0; i < DRAFT_CARD_BOUNDS.length; i++) {
+      const b = DRAFT_CARD_BOUNDS[i];
+      if (input.mouseX >= b.x && input.mouseX <= b.x + b.w && input.mouseY >= b.y && input.mouseY <= b.y + b.h) {
+        chooseUpgrade(world, i, sounds);
+        break;
+      }
+    }
+  }
 }
 
 function handleMenuKeys() {
@@ -54,6 +77,8 @@ function handleMenuKeys() {
       sounds.unlock();
       startRun(world);
     }
+  } else if (world.mode === 'upgrade') {
+    handleUpgradeKeys();
   }
   if (input.wasPressed('KeyM')) {
     sounds.muted = !sounds.muted;
@@ -69,6 +94,10 @@ function drawFrame() {
   } else if (world.mode === 'over') {
     drawGameOverScreen(ctx, world);
     drawHud(ctx, world);
+  } else if (world.mode === 'upgrade') {
+    drawWorld(ctx, world);
+    drawHud(ctx, world);
+    drawUpgradeScreen(ctx, world);
   } else {
     drawWorld(ctx, world);
     drawHud(ctx, world);

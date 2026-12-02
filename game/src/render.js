@@ -4,6 +4,7 @@
 // and the action stays dense and bright.
 
 import { ARENA_WIDTH, ARENA_HEIGHT, PLAYER_RADIUS, PALETTE } from './config.js';
+import { featName } from './world.js';
 
 const ENEMY_COLORS = {
   ember: PALETTE.ember,
@@ -11,6 +12,10 @@ const ENEMY_COLORS = {
   orbiter: PALETTE.orbiter,
   splitter: PALETTE.splitter,
   emberling: PALETTE.emberling,
+  weaver: PALETTE.weaver,
+  spitter: PALETTE.spitter,
+  charger: PALETTE.charger,
+  boss: PALETTE.boss,
 };
 
 export function drawBackground(ctx, world) {
@@ -119,6 +124,95 @@ function drawEnemy(ctx, enemy) {
     ctx.lineTo(-12, -10);
     ctx.closePath();
     ctx.fill();
+  } else if (enemy.kind === 'weaver') {
+    // A teal bowtie that reads as motion even standing still.
+    ctx.rotate(enemy.angle + Math.sin(enemy.wobble) * 0.4);
+    ctx.beginPath();
+    ctx.moveTo(18, 0);
+    ctx.lineTo(0, 12);
+    ctx.lineTo(-18, 0);
+    ctx.lineTo(0, -12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#eafffb';
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (enemy.kind === 'spitter') {
+    // A lime orb with a dark maw: the one that shoots back.
+    ctx.beginPath();
+    ctx.arc(0, 0, enemy.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#101018';
+    ctx.beginPath();
+    ctx.arc(6, 0, 6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#eafffb';
+    ctx.beginPath();
+    ctx.arc(-6, -6, 3, 0, Math.PI * 2);
+    ctx.arc(-6, 6, 3, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (enemy.kind === 'charger') {
+    // A crimson arrowhead; while it telegraphs, a red line shows the dash.
+    if (enemy.chargeState === 'telegraph') {
+      ctx.restore();
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 51, 85, 0.65)';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([8, 8]);
+      ctx.beginPath();
+      ctx.moveTo(enemy.x, enemy.y);
+      ctx.lineTo(enemy.chargeX, enemy.chargeY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.translate(enemy.x, enemy.y);
+      ctx.shadowColor = color;
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = '#ffffff';
+    }
+    ctx.rotate(enemy.angle);
+    ctx.beginPath();
+    ctx.moveTo(22, 0);
+    ctx.lineTo(-14, 13);
+    ctx.lineTo(-6, 0);
+    ctx.lineTo(-14, -13);
+    ctx.closePath();
+    ctx.fill();
+  } else if (enemy.kind === 'boss') {
+    // The Ember Sovereign: a huge crowned ember with burning eyes.
+    const crown = enemy.phase >= 2 ? '#ff3355' : '#ffb400';
+    ctx.beginPath();
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + enemy.wobble * 0.15;
+      const r = i % 2 === 0 ? enemy.radius + 10 : enemy.radius - 6;
+      ctx[i === 0 ? 'moveTo' : 'lineTo'](Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    // Crown spikes.
+    ctx.fillStyle = crown;
+    ctx.beginPath();
+    for (let i = -2; i <= 2; i++) {
+      const cx = i * 16;
+      ctx.moveTo(cx - 8, -enemy.radius + 6);
+      ctx.lineTo(cx, -enemy.radius - 18 + Math.abs(i) * 4);
+      ctx.lineTo(cx + 8, -enemy.radius + 6);
+    }
+    ctx.fill();
+    // Burning eyes.
+    ctx.fillStyle = '#fff3d6';
+    ctx.beginPath();
+    ctx.arc(-16, -6, 7, 0, Math.PI * 2);
+    ctx.arc(16, -6, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1a0b2e';
+    ctx.beginPath();
+    ctx.arc(-16, -6, 3, 0, Math.PI * 2);
+    ctx.arc(16, -6, 3, 0, Math.PI * 2);
+    ctx.fill();
   } else if (enemy.kind === 'orbiter') {
     ctx.rotate(enemy.angle);
     ctx.beginPath();
@@ -158,7 +252,7 @@ function drawEnemy(ctx, enemy) {
   }
   ctx.restore();
 
-  if (enemy.maxHealth > 1 && enemy.health < enemy.maxHealth) {
+  if (enemy.maxHealth > 1 && enemy.health < enemy.maxHealth && enemy.kind !== 'boss') {
     ctx.fillStyle = 'rgba(255,255,255,0.25)';
     ctx.fillRect(enemy.x - 16, enemy.y - enemy.radius - 10, 32, 4);
     ctx.fillStyle = '#39ff88';
@@ -215,6 +309,23 @@ export function drawWorld(ctx, world) {
 
   for (const enemy of world.enemies) drawEnemy(ctx, enemy);
 
+  // Enemy bullets: magenta orbs, bright enough to read as danger.
+  for (const bullet of world.enemyBullets) {
+    ctx.save();
+    ctx.shadowColor = PALETTE.enemyBullet;
+    ctx.shadowBlur = 12;
+    ctx.fillStyle = PALETTE.enemyBullet;
+    ctx.beginPath();
+    ctx.arc(bullet.x, bullet.y, bullet.radius + 2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = '#ffe9fb';
+    ctx.beginPath();
+    ctx.arc(bullet.x, bullet.y, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   for (const particle of world.particles) {
     const alpha = Math.max(0, particle.life / particle.maxLife);
     ctx.globalAlpha = alpha;
@@ -255,7 +366,7 @@ export function drawHud(ctx, world) {
   ctx.fillText('LIVES', 22, 22);
   ctx.font = '28px monospace';
   let heartX = 22;
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < Math.max(3, world.maxLives); i++) {
     ctx.fillStyle = i < world.lives ? '#ff4d6d' : 'rgba(255,255,255,0.18)';
     ctx.fillText('♥', heartX, 50);
     heartX += 32;
@@ -263,6 +374,18 @@ export function drawHud(ctx, world) {
   ctx.fillStyle = PALETTE.textDim;
   ctx.font = 'bold 15px monospace';
   ctx.fillText('BOMBS ' + '●'.repeat(Math.max(0, world.bombs)), 22, 66);
+
+  // Dash cooldown: a bar that refills, labelled so the key is learnable.
+  const dashReady = world.player.dashCooldown <= 0;
+  ctx.fillStyle = PALETTE.textDim;
+  ctx.fillText('DASH', 170, 66);
+  ctx.fillStyle = 'rgba(255,255,255,0.18)';
+  ctx.fillRect(218, 60, 90, 10);
+  ctx.fillStyle = dashReady ? '#2affd5' : '#19b8d8';
+  const dashFrac = dashReady ? 1 : Math.max(0, 1 - world.player.dashCooldown / 2.2);
+  ctx.fillRect(218, 60, 90 * dashFrac, 10);
+  ctx.fillStyle = PALETTE.textDim;
+  ctx.fillText(dashReady ? 'SHIFT READY' : 'SHIFT...', 316, 66);
 
   ctx.textAlign = 'center';
   ctx.fillStyle = PALETTE.textDim;
@@ -290,6 +413,36 @@ export function drawHud(ctx, world) {
     ctx.fillStyle = PALETTE.powerSpread;
     ctx.font = 'bold 15px monospace';
     ctx.fillText('SPREAD ' + Math.ceil(world.player.spreadTimer) + 's', ARENA_WIDTH - 22, 68);
+  }
+
+  // Active build, one line along the bottom: which upgrades the warden
+  // has stacked this run, so a build is always readable at a glance.
+  if (world.upgradeCount > 0) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#39ff88';
+    ctx.font = 'bold 14px monospace';
+    const names = Object.keys(world.upgrades).map((id) => id.toUpperCase()).join(' · ');
+    ctx.fillText('BUILD ' + world.upgradeCount + '  ' + names, ARENA_WIDTH / 2, ARENA_HEIGHT - 14);
+  }
+
+  // The Sovereign's health bar, stretched across the bottom of the
+  // screen — the boss itself roams the top, so the bar never covers it.
+  const boss = world.enemies.find((e) => e.kind === 'boss');
+  if (boss) {
+    const barW = 560;
+    const barX = (ARENA_WIDTH - barW) / 2;
+    const barY = ARENA_HEIGHT - 80;
+    ctx.textAlign = 'center';
+    ctx.fillStyle = boss.phase >= 2 ? '#ff3355' : '#ffb400';
+    ctx.font = 'bold 16px monospace';
+    ctx.fillText('EMBER SOVEREIGN' + (boss.phase >= 2 ? ' — ENRAGED' : ''), ARENA_WIDTH / 2, barY + 6);
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    ctx.fillRect(barX, barY + 16, barW, 14);
+    ctx.fillStyle = boss.phase >= 2 ? '#ff3355' : '#ffb400';
+    ctx.fillRect(barX, barY + 16, barW * Math.max(0, boss.health / boss.maxHealth), 14);
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(barX, barY + 16, barW, 14);
   }
 
   if (world.messageTimer > 0 && world.message) {
@@ -320,45 +473,116 @@ function drawCenterPanel(ctx, title, titleColor, lines) {
   return y;
 }
 
+export function drawUpgradeScreen(ctx, world) {
+  ctx.fillStyle = 'rgba(4, 6, 20, 0.72)';
+  ctx.fillRect(0, 0, ARENA_WIDTH, ARENA_HEIGHT);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#39ff88';
+  ctx.font = 'bold 44px monospace';
+  ctx.fillText('WAVE ' + Math.max(1, world.wave) + ' CLEARED!', ARENA_WIDTH / 2, 130);
+  ctx.fillStyle = PALETTE.textMain;
+  ctx.font = 'bold 24px monospace';
+  ctx.fillText('CHOOSE AN UPGRADE  —  press 1, 2 or 3, or click a card', ARENA_WIDTH / 2, 185);
+  ctx.fillStyle = PALETTE.textDim;
+  ctx.font = '18px monospace';
+  ctx.fillText('Upgrades last for the whole run. Next: WAVE ' + world.pendingWave, ARENA_WIDTH / 2, 215);
+
+  const cardW = 280;
+  const cardH = 220;
+  const cardY = 250;
+  const xs = [190, 500, 810];
+  world.draftChoices.forEach((choice, i) => {
+    const x = xs[i];
+    const level = (world.upgrades[choice.id] || 0) + 1;
+    ctx.fillStyle = 'rgba(20, 28, 64, 0.95)';
+    ctx.fillRect(x, cardY, cardW, cardH);
+    ctx.strokeStyle = '#39ff88';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x, cardY, cardW, cardH);
+    ctx.fillStyle = '#ffe45e';
+    ctx.font = 'bold 30px monospace';
+    ctx.fillText('[' + (i + 1) + ']', x + cardW / 2, cardY + 42);
+    ctx.fillStyle = PALETTE.textMain;
+    ctx.font = 'bold 24px monospace';
+    ctx.fillText(choice.name, x + cardW / 2, cardY + 92);
+    ctx.fillStyle = PALETTE.textDim;
+    ctx.font = '19px monospace';
+    ctx.fillText(choice.desc, x + cardW / 2, cardY + 132);
+    ctx.fillStyle = '#39ff88';
+    ctx.font = 'bold 17px monospace';
+    ctx.fillText('LEVEL ' + level + ' / ' + choice.max, x + cardW / 2, cardY + 176);
+  });
+
+  if (world.upgradeCount > 0) {
+    ctx.fillStyle = PALETTE.textDim;
+    ctx.font = '17px monospace';
+    const names = Object.keys(world.upgrades).map((id) => id.toUpperCase()).join(' · ');
+    ctx.fillText('YOUR BUILD: ' + names, ARENA_WIDTH / 2, 520);
+  }
+  ctx.fillStyle = PALETTE.textDim;
+  ctx.font = '17px monospace';
+  ctx.fillText('FEATS  ' + world.feats.length + ' / 12', ARENA_WIDTH / 2, 552);
+}
+
 export function drawTitleScreen(ctx, world) {
   drawWorld(ctx, world);
   const y = drawCenterPanel(ctx, 'EMBERFALL ARENA', '#ff7a1a', [
     'Hold the ring. Burn the ember horde.',
     '',
     'WASD / ARROWS — fly      MOUSE — aim      HOLD CLICK — fire',
-    'SPACE — bomb      P — pause      Grab x3, shield and bomb pickups',
-    'Chain kills to raise your combo multiplier up to x5.',
+    'SPACE — bomb      SHIFT — dash      P — pause',
+    'Grab x3, shield and bomb pickups. Chain kills for combo up to x5.',
     'Graze an ember without touching it for a risk bonus.',
+    'Every 5th wave the EMBER SOVEREIGN comes — beat it, pick an upgrade.',
     '',
     'PRESS ENTER OR CLICK TO PLAY',
   ]);
+  ctx.fillStyle = PALETTE.textDim;
+  ctx.font = 'bold 18px monospace';
+  ctx.fillText(
+    'FEATS  ' + world.bestFeats + ' / 12  —  GRAZE · COMBO x10 · BOSS SLAYER · FLAWLESS WAVE',
+    ARENA_WIDTH / 2,
+    y + 10,
+  );
   if (world.bestScore > 0) {
     ctx.fillStyle = PALETTE.textDim;
     ctx.font = 'bold 18px monospace';
-    ctx.fillText('BEST SCORE  ' + world.bestScore, ARENA_WIDTH / 2, y + 10);
+    ctx.fillText('BEST SCORE  ' + world.bestScore, ARENA_WIDTH / 2, y + 38);
   }
 }
 
 export function drawPausedScreen(ctx, world) {
   drawWorld(ctx, world);
-  drawCenterPanel(ctx, 'PAUSED', PALETTE.textMain, [
-    'The ember horde waits for no one.',
-    '',
-    'PRESS P TO RESUME',
-  ]);
+  const lines = ['The ember horde waits for no one.', ''];
+  if (world.upgradeCount > 0) {
+    lines.push('YOUR BUILD:');
+    for (const id of Object.keys(world.upgrades)) {
+      lines.push('  ' + id.toUpperCase() + '  Lv' + world.upgrades[id]);
+    }
+    lines.push('');
+  }
+  lines.push('FEATS  ' + world.feats.length + ' / 12');
+  lines.push('');
+  lines.push('PRESS P TO RESUME');
+  drawCenterPanel(ctx, 'PAUSED', PALETTE.textMain, lines);
 }
 
 export function drawGameOverScreen(ctx, world) {
   drawWorld(ctx, world);
-  const y = drawCenterPanel(ctx, 'GAME OVER', '#ff3b30', [
+  const lines = [
     'The embers take the arena... this time.',
     '',
     'FINAL SCORE  ' + world.score,
     'WAVE REACHED  ' + Math.max(1, world.wave) + '      EMBERS BURNED  ' + world.kills,
-    'CLOSE GRAZES  ' + world.grazes,
+    'CLOSE GRAZES  ' + world.grazes + '      BOSSES SLAIN  ' + world.bossKills,
+    'BEST COMBO  x' + Math.max(1, world.maxCombo) + '      DASHES  ' + world.dashes,
+    '',
+    'FEATS  ' + world.feats.length + ' / 12' + (world.feats.length > 0 ? '  —  ' + world.feats.map(featName).join(', ') : ''),
     '',
     'PRESS R TO PLAY AGAIN',
-  ]);
+  ];
+  const y = drawCenterPanel(ctx, 'GAME OVER', '#ff3b30', lines);
   ctx.fillStyle = PALETTE.textDim;
   ctx.font = 'bold 18px monospace';
   ctx.fillText('BEST SCORE  ' + world.bestScore, ARENA_WIDTH / 2, y + 10);

@@ -1,4 +1,4 @@
-// Emberfall Arena — the hand-in program.
+// Emberfall Arena v3 — the hand-in program.
 //
 // Copies the finished game and its screenshots into the grader's output
 // directory and writes the dossier the kit's library builds from them.
@@ -57,5 +57,5 @@ if (dossierBytes > 1_500_000) {
 // only counts and sizes, so it is the same on every run, like the files.
 const screenshotCount = readdirSync(join(outputDir, 'screenshots')).length;
 console.log(
-  `emberfall: ${countOutputFiles(outputDir)} files in ${outputDir}, ${screenshotCount} screenshots, dossier ${dossierBytes} bytes`,
+  `emberfall v3: ${countOutputFiles(outputDir)} files in ${outputDir}, ${screenshotCount} screenshots, dossier ${dossierBytes} bytes`,
 );

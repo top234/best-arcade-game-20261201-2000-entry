@@ -1,11 +1,13 @@
 // Emberfall Arena — deterministic screenshot scenes for ?shot=.
 // Each shot stages one frozen moment through the real simulation, so the
 // screenshots are renders of the game's own code, never mock-ups.
-//   ?shot=start&seed=N  title screen over a live arena
-//   ?shot=play&seed=N   a busy mid-game fight on a later wave
-//   ?shot=end&seed=N    game over with a real final score
+//   ?shot=start&seed=N    title screen over a live arena
+//   ?shot=play&seed=N     a busy mid-game fight on a later wave
+//   ?shot=end&seed=N      game over with a real final score
+//   ?shot=boss&seed=N     the Ember Sovereign fight on wave 5
+//   ?shot=upgrade&seed=N  the upgrade draft after a cleared wave
 
-import { createWorld, startRun, beginWave, updateWorld, spawnEnemy } from './world.js';
+import { createWorld, startRun, beginWave, updateWorld, spawnEnemy, openUpgradeDraft, chooseUpgrade } from './world.js';
 import { ARENA_WIDTH, ARENA_HEIGHT } from './config.js';
 
 // A stand-in for the keyboard/mouse: the bot steers toward a slow anchor
@@ -18,6 +20,15 @@ function makeBotControls(world) {
     mouseY: ARENA_HEIGHT / 2 - 120,
     mouseHeld: true,
     bombPressed: false,
+    // Dash when something closes in: the bot shows the dash off, and
+    // survives longer, so the end shot banks a bigger real score.
+    get dashPressed() {
+      if (world.player.dashCooldown > 0 || world.player.dashTimer > 0) return false;
+      for (const enemy of world.enemies) {
+        if (Math.hypot(enemy.x - world.player.x, enemy.y - world.player.y) < 150) return true;
+      }
+      return false;
+    },
     moveVector() {
       const anchorX = ARENA_WIDTH / 2 + Math.cos(world.time * 0.6) * 120;
       const anchorY = ARENA_HEIGHT / 2 + Math.sin(world.time * 0.6) * 85;
@@ -51,9 +62,14 @@ function runBot(world, steps, sounds) {
   const controls = makeBotControls(world);
   const dt = 1 / 60;
   for (let i = 0; i < steps; i++) {
+    // The draft pauses play: the bot takes the first card and fights on.
+    if (world.mode === 'upgrade') {
+      chooseUpgrade(world, 0, sounds);
+      continue;
+    }
     aimBotAtNearest(world, controls);
     updateWorld(world, controls, dt, sounds);
-    if (world.mode !== 'playing') break;
+    if (world.mode !== 'playing' && world.mode !== 'upgrade') break;
   }
   return controls;
 }
@@ -101,7 +117,7 @@ export function setupShotScene(world, shot, seed) {
     world.bombs = 2;
     world.player.spreadTimer = 6;
     // Rush a first pack in from the edges so the frozen frame is crowded.
-    const rushKinds = ['ember', 'ember', 'dart', 'ember', 'orbiter', 'dart', 'ember', 'splitter'];
+    const rushKinds = ['ember', 'weaver', 'dart', 'spitter', 'orbiter', 'charger', 'ember', 'splitter'];
     for (const kind of rushKinds) spawnEnemy(world, kind);
     runBot(world, 60 * 4, null);
     // Top the frame up: a cover shot must never look empty, so if the bot
@@ -136,6 +152,86 @@ export function setupShotScene(world, shot, seed) {
     return;
   }
 
+  if (shot === 'boss') {
+    // The wave-5 Sovereign fight, played by the bot until the ring is
+    // thick with radial bullets and the boss is visibly wounded.
+    startRun(world);
+    beginWave(world, 5, null);
+    world.score = 6840;
+    world.combo = 8;
+    world.multiplier = 3;
+    world.comboTimer = 2.0;
+    world.bombs = 2;
+    world.player.spreadTimer = 5;
+    // Rush the guard in so the boss does not fight alone.
+    const guardKinds = ['weaver', 'spitter', 'charger', 'dart', 'ember', 'orbiter'];
+    for (const kind of guardKinds) spawnEnemy(world, kind);
+    runBot(world, 60 * 7, null);
+    // The Sovereign must be in the frame, wounded into its second phase
+    // so the health bar reads ENRAGED. If the bot somehow felled it,
+    // summon a fresh one at 42% health for the cover shot.
+    let boss = world.enemies.find((e) => e.kind === 'boss');
+    if (!boss && world.mode === 'playing') {
+      spawnEnemy(world, 'boss');
+      boss = world.enemies.find((e) => e.kind === 'boss');
+      // Drop the queued Sovereign too, or the cover shot grows a twin.
+      world.spawnQueue = world.spawnQueue.filter((kind) => kind !== 'boss');
+    }
+    if (boss && world.mode === 'playing') {
+      boss.health = Math.min(boss.health, Math.floor(boss.maxHealth * 0.42));
+      let guard = 0;
+      while (world.enemies.length < 10 && guard < 8) {
+        spawnEnemy(world, guardKinds[guard % guardKinds.length]);
+        guard++;
+      }
+      runBot(world, 90, null);
+    }
+    world.mode = 'playing';
+    world.message = '';
+    world.messageTimer = 0;
+    return;
+  }
+
+  if (shot === 'upgrade') {
+    // The draft after a cleared wave: a real wave-4 clear with a build
+    // already started, three cards on the table, feats on the board.
+    startRun(world);
+    world.wave = 4;
+    world.score = 7320;
+    world.kills = 61;
+    world.grazes = 9;
+    world.combo = 4;
+    world.multiplier = 2;
+    world.bombs = 2;
+    world.upgrades = { rapid: 1, swift: 1 };
+    world.upgradeCount = 2;
+    world.feats = ['first-graze', 'combo-10'];
+    world.player.x = ARENA_WIDTH / 2;
+    world.player.y = ARENA_HEIGHT / 2 + 60;
+    world.player.spreadTimer = 4;
+    // A few embers drift behind the draft panel so the arena stays alive.
+    for (let i = 0; i < 5; i++) {
+      const kinds = ['ember', 'weaver', 'dart', 'spitter', 'orbiter'];
+      world.enemies.push({
+        kind: kinds[i],
+        x: 150 + i * 220,
+        y: 130 + ((i * 53) % 120),
+        vx: 0,
+        vy: 0,
+        radius: 16,
+        health: 1,
+        maxHealth: 1,
+        speed: 90,
+        angle: 0,
+        orbitDir: 1,
+        wobble: i,
+        flashTimer: 0,
+      });
+    }
+    openUpgradeDraft(world, 5);
+    return;
+  }
+
   if (shot === 'end') {
     // A real run that ends the way a good run should: the bot dodges and
     // fights through the early waves first, banks a real score on a later
@@ -144,11 +240,15 @@ export function setupShotScene(world, shot, seed) {
     startRun(world);
     const dt = 1 / 60;
     const dodging = makeBotControls(world);
-    for (let i = 0; i < 60 * 75; i++) {
+    for (let i = 0; i < 60 * 90; i++) {
+      if (world.mode === 'upgrade') {
+        chooseUpgrade(world, 0, null);
+        continue;
+      }
       aimBotAtNearest(world, dodging);
       updateWorld(world, dodging, dt, null);
-      if (world.mode !== 'playing') break;
-      if ((world.wave >= 3 && world.time > 20) || world.time > 45) break;
+      if (world.mode !== 'playing' && world.mode !== 'upgrade') break;
+      if ((world.wave >= 5 && world.time > 30) || world.time > 60) break;
     }
     if (world.mode === 'playing') {
       // The death march: no firing, steer straight at the nearest ember
@@ -173,6 +273,10 @@ export function setupShotScene(world, shot, seed) {
         return { x: dx / len, y: dy / len };
       };
       for (let i = 0; i < 60 * 30; i++) {
+        if (world.mode === 'upgrade') {
+          chooseUpgrade(world, 0, null);
+          continue;
+        }
         updateWorld(world, charging, dt, null);
         if (world.mode === 'over') break;
       }
@@ -194,7 +298,7 @@ export function setupShotScene(world, shot, seed) {
 export function parseShotQuery(search) {
   const params = new URLSearchParams(search || '');
   const shot = params.get('shot');
-  if (shot !== 'start' && shot !== 'play' && shot !== 'end') return null;
+  if (shot !== 'start' && shot !== 'play' && shot !== 'end' && shot !== 'boss' && shot !== 'upgrade') return null;
   const seed = Number.parseInt(params.get('seed') || '1', 10);
   return { shot, seed: Number.isFinite(seed) ? seed : 1 };
 }

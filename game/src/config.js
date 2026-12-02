@@ -22,6 +22,21 @@ export const MAX_COMBO_MULTIPLIER = 5;
 export const BOMB_START_COUNT = 1;
 export const MAX_BOMBS = 3;
 
+// Dash: a short burst of speed with a visible cooldown. Shift to dash.
+export const DASH_DURATION_SECONDS = 0.18;
+export const DASH_SPEED_MULTIPLIER = 2.6;
+export const DASH_COOLDOWN_SECONDS = 2.2;
+export const DASH_MIN_COOLDOWN_SECONDS = 1.1;
+
+// The boss arrives on every fifth wave: a big ember with a health bar,
+// radial bullet patterns and a second, angrier phase below half health.
+export const BOSS_BASE_HEALTH = 70;
+export const BOSS_HEALTH_PER_WAVE = 6;
+export const BOSS_SCORE = 2000;
+export const BOSS_RADIUS = 46;
+export const ENEMY_BULLET_SPEED = 200;
+export const ENEMY_BULLET_RADIUS = 6;
+
 // Flying close without touching pays a risk bonus, once per enemy: the
 // nearer the miss, the braver the warden — but only inside this margin.
 export const GRAZE_DISTANCE = 16;
@@ -34,6 +49,10 @@ export const ENEMY_SCORES = {
   orbiter: 120,
   splitter: 150,
   emberling: 20,
+  weaver: 110,
+  spitter: 140,
+  charger: 160,
+  boss: BOSS_SCORE,
 };
 
 // How fast each kind closes in, and how tough it is.
@@ -43,7 +62,41 @@ export const ENEMY_TUNING = {
   orbiter: { speed: 150, radius: 17, health: 2 },
   splitter: { speed: 80, radius: 24, health: 2 },
   emberling: { speed: 170, radius: 10, health: 1 },
+  weaver: { speed: 135, radius: 15, health: 2 },
+  spitter: { speed: 70, radius: 18, health: 2 },
+  charger: { speed: 120, radius: 16, health: 2 },
+  boss: { speed: 55, radius: BOSS_RADIUS, health: BOSS_BASE_HEALTH },
 };
+
+// The upgrade draft: after every cleared wave the warden picks one of
+// three. Each upgrade stacks for the rest of the run.
+export const UPGRADE_POOL = [
+  { id: 'rapid', name: 'RAPID FIRE', desc: 'Fire rate +15%', max: 5 },
+  { id: 'heavy', name: 'HEAVY SHOTS', desc: 'Bullet damage +1', max: 3 },
+  { id: 'swift', name: 'SWIFT WINGS', desc: 'Move speed +10%', max: 5 },
+  { id: 'heart', name: 'EXTRA HEART', desc: '+1 max life, heal 1', max: 2 },
+  { id: 'magnet', name: 'MAGNET', desc: 'Power-ups fly to you', max: 3 },
+  { id: 'dash', name: 'DASH COOLDOWN', desc: 'Dash recharges faster', max: 3 },
+  { id: 'bombs', name: 'BOMB RACK', desc: '+1 max bomb, +1 now', max: 2 },
+  { id: 'spread', name: 'WIDE SPREAD', desc: '+1 bullet per volley', max: 3 },
+];
+
+// Twelve feats tracked across one run, shown on the title and game-over
+// screens. Each has a check the world runs when its moment arrives.
+export const FEAT_DEFS = [
+  { id: 'first-graze', name: 'FIRST GRAZE', desc: 'Graze an ember' },
+  { id: 'combo-10', name: 'COMBO x10', desc: 'Reach a 10 kill combo' },
+  { id: 'boss-slayer', name: 'BOSS SLAYER', desc: 'Defeat the Ember Sovereign' },
+  { id: 'wave-5', name: 'WAVE 5 SURVIVOR', desc: 'Reach wave 5' },
+  { id: 'wave-10', name: 'WAVE 10 VETERAN', desc: 'Reach wave 10' },
+  { id: 'flawless', name: 'FLAWLESS WAVE', desc: 'Clear a wave without a hit' },
+  { id: 'century', name: 'CENTURY BURN', desc: 'Burn 100 embers in one run' },
+  { id: 'dasher', name: 'DASH DANCER', desc: 'Dash 20 times in one run' },
+  { id: 'sharpshooter', name: 'SHARPSHOOTER', desc: 'Score 10,000 in one run' },
+  { id: 'bomb-squad', name: 'BOMB SQUAD', desc: 'Burn 8 foes with one bomb' },
+  { id: 'grazer', name: 'GRAZE ARTIST', desc: 'Graze 25 times in one run' },
+  { id: 'full-build', name: 'FULL BUILD', desc: 'Collect 5 upgrades' },
+];
 
 export const PALETTE = {
   backgroundTop: '#0b1030',
@@ -60,6 +113,11 @@ export const PALETTE = {
   orbiter: '#b46bff',
   splitter: '#ff9f1c',
   emberling: '#ff7a4d',
+  weaver: '#2affd5',
+  spitter: '#a4ff4d',
+  charger: '#ff3355',
+  boss: '#ffb400',
+  enemyBullet: '#ff5ce1',
   powerSpread: '#39ff88',
   powerShield: '#4dc3ff',
   powerBomb: '#ffd23e',

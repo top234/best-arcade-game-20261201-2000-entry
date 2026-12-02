@@ -141,6 +141,15 @@ export class SoundBank {
     this.tone(120, 28, 0.6, 'sawtooth', 0.9);
   }
 
+  dash() {
+    this.tone(700, 1400, 0.12, 'sine', 0.4);
+  }
+
+  bossRoar() {
+    this.tone(90, 45, 0.7, 'sawtooth', 0.8);
+    this.tone(180, 90, 0.5, 'square', 0.4);
+  }
+
   gameOver() {
     this.tone(392, 392, 0.22, 'triangle', 0.5);
     setTimeout(() => this.tone(311, 311, 0.22, 'triangle', 0.5), 220);
