@@ -46,8 +46,16 @@ const dossier = buildDossier(outputDir, dossierCaps);
 const dossierPath = join(outputDir, 'dossier.json');
 writeFileSync(dossierPath, dossier);
 
+// The gate refuses a dossier over 1.5 MB; fail loudly here instead of
+// handing in an entry that can only be scored invalid.
+const dossierBytes = statSync(dossierPath).size;
+if (dossierBytes > 1_500_000) {
+  throw new Error(`dossier is ${dossierBytes} bytes, over the 1500000 byte cap`);
+}
+
 // One plain line on stdout saying what the run handed in. It reports
 // only counts and sizes, so it is the same on every run, like the files.
+const screenshotCount = readdirSync(join(outputDir, 'screenshots')).length;
 console.log(
-  `emberfall: ${countOutputFiles(outputDir)} files in ${outputDir}, dossier ${statSync(dossierPath).size} bytes`,
+  `emberfall: ${countOutputFiles(outputDir)} files in ${outputDir}, ${screenshotCount} screenshots, dossier ${dossierBytes} bytes`,
 );

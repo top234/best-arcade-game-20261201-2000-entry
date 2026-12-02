@@ -328,6 +328,7 @@ export function drawTitleScreen(ctx, world) {
     'WASD / ARROWS — fly      MOUSE — aim      HOLD CLICK — fire',
     'SPACE — bomb      P — pause      Grab x3, shield and bomb pickups',
     'Chain kills to raise your combo multiplier up to x5.',
+    'Graze an ember without touching it for a risk bonus.',
     '',
     'PRESS ENTER OR CLICK TO PLAY',
   ]);
@@ -354,6 +355,7 @@ export function drawGameOverScreen(ctx, world) {
     '',
     'FINAL SCORE  ' + world.score,
     'WAVE REACHED  ' + Math.max(1, world.wave) + '      EMBERS BURNED  ' + world.kills,
+    'CLOSE GRAZES  ' + world.grazes,
     '',
     'PRESS R TO PLAY AGAIN',
   ]);

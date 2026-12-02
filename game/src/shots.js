@@ -8,8 +8,10 @@
 import { createWorld, startRun, beginWave, updateWorld, spawnEnemy } from './world.js';
 import { ARENA_WIDTH, ARENA_HEIGHT } from './config.js';
 
-// A stand-in for the keyboard/mouse: the bot flies in a slow circle,
-// aims at the nearest ember and holds fire.
+// A stand-in for the keyboard/mouse: the bot steers toward a slow anchor
+// circling the arena's centre, aims at the nearest ember and holds fire.
+// Steering to an anchor (instead of drifting on a fixed circle) keeps the
+// warden near the middle of the frame, where a cover shot needs it.
 function makeBotControls(world) {
   const controls = {
     mouseX: ARENA_WIDTH / 2,
@@ -17,9 +19,13 @@ function makeBotControls(world) {
     mouseHeld: true,
     bombPressed: false,
     moveVector() {
-      // Gentle drift near the ring so staged shots keep the warden central.
-      const t = world.time;
-      return { x: Math.cos(t * 0.5) * 0.35, y: Math.sin(t * 0.5) * 0.35 };
+      const anchorX = ARENA_WIDTH / 2 + Math.cos(world.time * 0.6) * 120;
+      const anchorY = ARENA_HEIGHT / 2 + Math.sin(world.time * 0.6) * 85;
+      const dx = anchorX - world.player.x;
+      const dy = anchorY - world.player.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const scale = Math.min(1, len / 90);
+      return { x: (dx / len) * scale, y: (dy / len) * scale };
     },
   };
   return controls;
@@ -97,7 +103,32 @@ export function setupShotScene(world, shot, seed) {
     // Rush a first pack in from the edges so the frozen frame is crowded.
     const rushKinds = ['ember', 'ember', 'dart', 'ember', 'orbiter', 'dart', 'ember', 'splitter'];
     for (const kind of rushKinds) spawnEnemy(world, kind);
-    runBot(world, 60 * 3, null);
+    runBot(world, 60 * 4, null);
+    // Top the frame up: a cover shot must never look empty, so if the bot
+    // thinned the horde out, more embers close in from the edges.
+    let guard = 0;
+    while (world.enemies.length < 12 && guard < 12) {
+      spawnEnemy(world, rushKinds[guard % rushKinds.length]);
+      guard++;
+    }
+    // Let the fresh pack actually close in without firing, then open fire
+    // for a third of a second — the frozen frame shows a swarm mid-attack
+    // with bullet streaks in flight, not specks idling at the rim.
+    const converging = makeBotControls(world);
+    converging.mouseHeld = false;
+    for (let i = 0; i < 80; i++) {
+      aimBotAtNearest(world, converging);
+      updateWorld(world, converging, 1 / 60, null);
+      if (world.mode !== 'playing') break;
+    }
+    if (world.mode === 'playing') runBot(world, 18, null);
+    world.player.spreadTimer = Math.max(world.player.spreadTimer, 4);
+    // Keep the warden in the middle of its own cover shot.
+    const p = world.player;
+    if (Math.hypot(p.x - ARENA_WIDTH / 2, p.y - ARENA_HEIGHT / 2) > 190) {
+      p.x = ARENA_WIDTH / 2 + 60;
+      p.y = ARENA_HEIGHT / 2 + 40;
+    }
     // Freeze the moment: keep the frame busy, stop the clock.
     world.mode = 'playing';
     world.message = '';
@@ -106,16 +137,45 @@ export function setupShotScene(world, shot, seed) {
   }
 
   if (shot === 'end') {
-    // A real run that ends: the warden stands its ground, fires at the
-    // nearest ember, but never dodges — the horde wins, with a real score.
+    // A real run that ends the way a good run should: the bot dodges and
+    // fights through the early waves first, banks a real score on a later
+    // wave, then stands its ground and is overrun — game over with a
+    // final score worth showing, not a wave-1 fizzle.
     startRun(world);
-    const controls = makeBotControls(world);
-    controls.moveVector = () => ({ x: 0, y: 0 });
     const dt = 1 / 60;
-    for (let i = 0; i < 60 * 120; i++) {
-      aimBotAtNearest(world, controls);
-      updateWorld(world, controls, dt, null);
-      if (world.mode === 'over') break;
+    const dodging = makeBotControls(world);
+    for (let i = 0; i < 60 * 75; i++) {
+      aimBotAtNearest(world, dodging);
+      updateWorld(world, dodging, dt, null);
+      if (world.mode !== 'playing') break;
+      if ((world.wave >= 3 && world.time > 20) || world.time > 45) break;
+    }
+    if (world.mode === 'playing') {
+      // The death march: no firing, steer straight at the nearest ember
+      // until it connects. (Standing still does not work — an orbiter
+      // circles a motionless warden forever without ever touching it.)
+      const charging = makeBotControls(world);
+      charging.mouseHeld = false;
+      charging.moveVector = () => {
+        let nearest = null;
+        let nearestDist = Infinity;
+        for (const enemy of world.enemies) {
+          const d = Math.hypot(enemy.x - world.player.x, enemy.y - world.player.y);
+          if (d < nearestDist) {
+            nearestDist = d;
+            nearest = enemy;
+          }
+        }
+        if (!nearest) return { x: 0, y: 0 };
+        const dx = nearest.x - world.player.x;
+        const dy = nearest.y - world.player.y;
+        const len = Math.hypot(dx, dy) || 1;
+        return { x: dx / len, y: dy / len };
+      };
+      for (let i = 0; i < 60 * 30; i++) {
+        updateWorld(world, charging, dt, null);
+        if (world.mode === 'over') break;
+      }
     }
     // If the horde somehow spared the warden, end the run by hand.
     if (world.mode !== 'over') {

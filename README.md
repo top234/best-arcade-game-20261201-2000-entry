@@ -13,11 +13,14 @@ of ember horde. Fly with WASD or the arrow keys, aim with the mouse, hold
 click to fire, and press Space to drop a bomb when the ring closes in.
 Chain kills to raise your combo multiplier up to x5, grab spread-shot,
 shield and bomb pickups, and survive as long as you can — you have three
-lives, and the horde only gets faster.
+lives, and the horde only gets faster. The scoring pays for risk: skim
+past an ember without touching it and the graze bonus lands in your
+score, multiplied like any kill.
 
 - Score, lives and wave are always on screen in a big readable HUD.
 - Title screen, pause, and a game-over screen with your final score.
-- Synthesised WebAudio sound effects, no sound files, no network requests.
+- A sequenced WebAudio music loop and synthesised sound effects — no
+  sound files, no network requests.
 - Pure static files under `game/` — open `game/index.html` in desktop
   Chrome and play.
 

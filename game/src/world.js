@@ -20,6 +20,8 @@ import {
   MAX_BOMBS,
   ENEMY_SCORES,
   ENEMY_TUNING,
+  GRAZE_DISTANCE,
+  GRAZE_SCORE,
 } from './config.js';
 import { makeSeededRandom, randomRange, randomPick, randomChance, randomAngle } from './random.js';
 
@@ -49,6 +51,7 @@ export function createWorld(seed) {
     comboTimer: 0,
     multiplier: 1,
     kills: 0,
+    grazes: 0,
     shotsFired: 0,
     player: {
       x: ARENA_WIDTH / 2,
@@ -86,6 +89,7 @@ export function startRun(world) {
   world.comboTimer = 0;
   world.multiplier = 1;
   world.kills = 0;
+  world.grazes = 0;
   world.shotsFired = 0;
   world.player.x = ARENA_WIDTH / 2;
   world.player.y = ARENA_HEIGHT / 2;
@@ -108,12 +112,13 @@ export function startRun(world) {
   world.messageTimer = 1.6;
 }
 
-// A wave's roster: more bodies, faster kinds and a splitter from wave 2 on.
+// A wave's roster: more bodies from the very first wave, darts harrying
+// from wave 1, and orbiters and splitters joining from wave 2 on.
 export function buildWaveRoster(world, waveNumber) {
   const roster = [];
-  const emberCount = 4 + waveNumber * 2;
-  const dartCount = waveNumber >= 2 ? 1 + waveNumber : 0;
-  const orbiterCount = waveNumber >= 3 ? Math.floor(waveNumber / 2) : 0;
+  const emberCount = 5 + waveNumber * 2;
+  const dartCount = waveNumber;
+  const orbiterCount = waveNumber >= 2 ? Math.floor(waveNumber / 2) : 0;
   const splitterCount = waveNumber >= 2 ? Math.floor(waveNumber / 2) : 0;
   for (let i = 0; i < emberCount; i++) roster.push('ember');
   for (let i = 0; i < dartCount; i++) roster.push('dart');
@@ -148,7 +153,7 @@ function spawnEdgePoint(world) {
 export function spawnEnemy(world, kind) {
   const tuning = ENEMY_TUNING[kind];
   const at = spawnEdgePoint(world);
-  const speedBoost = 1 + (world.wave - 1) * 0.06;
+  const speedBoost = 1 + (world.wave - 1) * 0.08;
   world.enemies.push({
     kind,
     x: at.x,
@@ -163,6 +168,7 @@ export function spawnEnemy(world, kind) {
     orbitDir: world.rng() < 0.5 ? -1 : 1,
     wobble: randomRange(world.rng, 0, Math.PI * 2),
     flashTimer: 0,
+    grazed: false,
   });
 }
 
@@ -252,6 +258,7 @@ export function awardKill(world, enemy, byBomb) {
         orbitDir: 1,
         wobble: 0,
         flashTimer: 0,
+        grazed: false,
       });
     }
   }
@@ -371,6 +378,10 @@ export function updateWorld(world, controls, dt, sounds) {
       world.score += WAVE_CLEAR_BONUS;
       addFloater(world, ARENA_WIDTH / 2, ARENA_HEIGHT / 2 - 60, 'WAVE BONUS +' + WAVE_CLEAR_BONUS, '#39ff88');
       beginWave(world, world.wave + 1, sounds);
+      // Re-arm the breather here, at the advance itself. (A former
+      // trailing reset re-armed it the same frame the countdown crossed
+      // zero, so the next wave never began and a cleared arena stalled.)
+      world.betweenTimer = 1.4;
     } else {
       world.betweenTimer -= dt;
     }
@@ -378,11 +389,8 @@ export function updateWorld(world, controls, dt, sounds) {
     world.spawnTimer -= dt;
     if (world.spawnTimer <= 0) {
       spawnEnemy(world, world.spawnQueue.shift());
-      world.spawnTimer = Math.max(0.25, 0.9 - world.wave * 0.05);
+      world.spawnTimer = Math.max(0.18, 0.78 - world.wave * 0.05);
     }
-  }
-  if (world.wave > 0 && world.enemies.length === 0 && world.spawnQueue.length === 0 && world.betweenTimer <= 0) {
-    world.betweenTimer = 1.4;
   }
 
   // Bullets fly straight and die at the arena wall.
@@ -445,6 +453,22 @@ export function updateWorld(world, controls, dt, sounds) {
     world.enemies = world.enemies.filter((_, i) => !touched.includes(i));
     hurtPlayer(world, sounds);
     if (world.mode !== 'playing') return;
+  }
+
+  // Graze bonus: an ember that slips past within a whisker of the hull
+  // without touching pays out once — the scoring pays for risk taken.
+  for (const enemy of world.enemies) {
+    if (enemy.grazed) continue;
+    const dx = enemy.x - p.x;
+    const dy = enemy.y - p.y;
+    const grazeReach = enemy.radius + PLAYER_RADIUS + GRAZE_DISTANCE;
+    if (dx * dx + dy * dy < grazeReach * grazeReach) {
+      enemy.grazed = true;
+      const gained = GRAZE_SCORE * world.multiplier;
+      world.score += gained;
+      world.grazes++;
+      addFloater(world, p.x, p.y - 36, 'GRAZE +' + gained, '#4dc3ff');
+    }
   }
 
   // Power-ups drift, expire, and apply on pickup.

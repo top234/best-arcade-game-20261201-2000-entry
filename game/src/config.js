@@ -12,7 +12,7 @@ export const PLAYER_INVULN_SECONDS = 2.0;
 
 export const BULLET_SPEED = 760;
 export const BULLET_RADIUS = 5;
-export const FIRE_INTERVAL = 0.14;
+export const FIRE_INTERVAL = 0.12;
 export const SPREAD_SHOT_SECONDS = 10;
 
 export const WAVE_CLEAR_BONUS = 250;
@@ -21,6 +21,11 @@ export const MAX_COMBO_MULTIPLIER = 5;
 
 export const BOMB_START_COUNT = 1;
 export const MAX_BOMBS = 3;
+
+// Flying close without touching pays a risk bonus, once per enemy: the
+// nearer the miss, the braver the warden — but only inside this margin.
+export const GRAZE_DISTANCE = 16;
+export const GRAZE_SCORE = 15;
 
 // Points paid per enemy kind, before the combo multiplier is applied.
 export const ENEMY_SCORES = {
