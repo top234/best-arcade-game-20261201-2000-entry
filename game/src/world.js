@@ -28,13 +28,16 @@ import {
   DASH_MIN_COOLDOWN_SECONDS,
   BOSS_BASE_HEALTH,
   BOSS_HEALTH_PER_WAVE,
-  BOSS_RADIUS,
   ENEMY_BULLET_SPEED,
   ENEMY_BULLET_RADIUS,
   UPGRADE_POOL,
   FEAT_DEFS,
 } from './config.js';
 import { makeSeededRandom, randomRange, randomPick, randomChance, randomAngle } from './random.js';
+import { isBossWave, isSurgeWave, bossKindForWave, waveBanner, surgeRosterMultiplier, surgeSpawnInterval } from './events.js';
+import { rollElite, applyElite, ELITE_SCORE_MULTIPLIER } from './elites.js';
+import { fireHeraldSpiral, fireHeraldBurst } from './bosses.js';
+import { weaponModCount, bulletPierce, bulletHomes, updateOrbitals, orbitalBladePositions, steerHomingBullet } from './weapons.js';
 
 export function createWorld(seed) {
   const rng = makeSeededRandom(seed || 1);
@@ -68,6 +71,9 @@ export function createWorld(seed) {
     shotsFired: 0,
     dashes: 0,
     bossKills: 0,
+    heraldKills: 0,
+    elitesSlain: 0,
+    deathCause: '',
     maxCombo: 0,
     hitsThisWave: 0,
     upgrades: {},
@@ -92,6 +98,7 @@ export function createWorld(seed) {
     bullets: [],
     enemyBullets: [],
     enemies: [],
+    orbitals: [],
     particles: [],
     powerups: [],
     floaters: [],
@@ -137,6 +144,9 @@ export function startRun(world) {
   world.shotsFired = 0;
   world.dashes = 0;
   world.bossKills = 0;
+  world.heraldKills = 0;
+  world.elitesSlain = 0;
+  world.deathCause = '';
   world.maxCombo = 0;
   world.hitsThisWave = 0;
   world.upgrades = {};
@@ -158,6 +168,7 @@ export function startRun(world) {
   world.bullets = [];
   world.enemyBullets = [];
   world.enemies = [];
+  world.orbitals = [];
   world.particles = [];
   world.powerups = [];
   world.floaters = [];
@@ -172,17 +183,21 @@ export function startRun(world) {
 
 // A wave's roster: more bodies from the very first wave, darts harrying
 // from wave 1, and orbiters and splitters joining from wave 2 on.
-// Weavers zigzag in from wave 2, spitters and chargers from wave 3.
-// Every fifth wave is a boss wave: the Ember Sovereign plus a light guard.
+// Weavers zigzag in from wave 2, spitters and chargers from wave 3,
+// bombers from wave 4. A surge wave (every 4th, non-boss) fields half
+// again as many embers and darts, spawned faster. Every fifth wave is a
+// boss wave: the Ember Sovereign, or the Storm Herald on every tenth.
 export function buildWaveRoster(world, waveNumber) {
   const roster = [];
-  const emberCount = 5 + waveNumber * 2;
-  const dartCount = waveNumber;
+  const surge = isSurgeWave(waveNumber) ? surgeRosterMultiplier() : 1;
+  const emberCount = Math.round((5 + waveNumber * 2) * surge);
+  const dartCount = Math.round(waveNumber * surge);
   const orbiterCount = waveNumber >= 2 ? Math.floor(waveNumber / 2) : 0;
   const splitterCount = waveNumber >= 2 ? Math.floor(waveNumber / 2) : 0;
   const weaverCount = waveNumber >= 2 ? Math.floor(waveNumber / 2) : 0;
   const spitterCount = waveNumber >= 3 ? Math.floor((waveNumber - 1) / 2) : 0;
   const chargerCount = waveNumber >= 3 ? Math.floor((waveNumber - 1) / 2) : 0;
+  const bomberCount = waveNumber >= 4 ? Math.floor((waveNumber - 2) / 2) : 0;
   for (let i = 0; i < emberCount; i++) roster.push('ember');
   for (let i = 0; i < dartCount; i++) roster.push('dart');
   for (let i = 0; i < orbiterCount; i++) roster.push('orbiter');
@@ -190,10 +205,11 @@ export function buildWaveRoster(world, waveNumber) {
   for (let i = 0; i < weaverCount; i++) roster.push('weaver');
   for (let i = 0; i < spitterCount; i++) roster.push('spitter');
   for (let i = 0; i < chargerCount; i++) roster.push('charger');
-  if (waveNumber % 5 === 0) {
-    // Boss wave: half the usual guard, the Sovereign leads the rest.
+  for (let i = 0; i < bomberCount; i++) roster.push('bomber');
+  if (isBossWave(waveNumber)) {
+    // Boss wave: half the usual guard, the boss leads the rest.
     roster.length = Math.ceil(roster.length / 2);
-    roster.push('boss');
+    roster.push(bossKindForWave(waveNumber));
   }
   // Shuffle so kinds arrive mixed instead of in blocks.
   for (let i = roster.length - 1; i > 0; i--) {
@@ -201,10 +217,6 @@ export function buildWaveRoster(world, waveNumber) {
     [roster[i], roster[j]] = [roster[j], roster[i]];
   }
   return roster;
-}
-
-export function isBossWave(waveNumber) {
-  return waveNumber > 0 && waveNumber % 5 === 0;
 }
 
 export function openUpgradeDraft(world, nextWave) {
@@ -240,6 +252,7 @@ export function applyUpgrade(world, upgradeId) {
   }
   addFloater(world, p.x, p.y - 40, def.name + '!', '#39ff88');
   if (world.upgradeCount >= 5) unlockFeat(world, 'full-build');
+  if (weaponModCount(world) >= 3) unlockFeat(world, 'weapon-master');
   return true;
 }
 
@@ -262,9 +275,7 @@ export function beginWave(world, waveNumber, sounds) {
   world.hitsThisWave = 0;
   world.spawnQueue = buildWaveRoster(world, waveNumber);
   world.spawnTimer = 0.4;
-  world.message = isBossWave(waveNumber)
-    ? 'WAVE ' + waveNumber + ' — EMBER SOVEREIGN'
-    : 'WAVE ' + waveNumber;
+  world.message = waveBanner(waveNumber);
   world.messageTimer = 1.6;
   if (waveNumber >= 5) unlockFeat(world, 'wave-5');
   if (waveNumber >= 10) unlockFeat(world, 'wave-10');
@@ -283,20 +294,20 @@ function spawnEdgePoint(world) {
 
 export function spawnEnemy(world, kind) {
   const tuning = ENEMY_TUNING[kind];
-  const at = kind === 'boss'
+  const at = kind === 'boss' || kind === 'herald'
     ? { x: ARENA_WIDTH / 2, y: 150 }
     : spawnEdgePoint(world);
   const speedBoost = 1 + (world.wave - 1) * 0.08;
-  const health = kind === 'boss'
+  const health = kind === 'boss' || kind === 'herald'
     ? BOSS_BASE_HEALTH + BOSS_HEALTH_PER_WAVE * world.wave
     : tuning.health;
-  world.enemies.push({
+  const enemy = {
     kind,
     x: at.x,
     y: at.y,
     vx: 0,
     vy: 0,
-    radius: kind === 'boss' ? BOSS_RADIUS : tuning.radius,
+    radius: tuning.radius,
     health,
     maxHealth: health,
     speed: tuning.speed * speedBoost,
@@ -305,14 +316,22 @@ export function spawnEnemy(world, kind) {
     wobble: randomRange(world.rng, 0, Math.PI * 2),
     flashTimer: 0,
     grazed: false,
+    elite: false,
+    orbitalTimer: 0,
     // Spitter / boss shot clock, charger state machine, boss phase.
     fireTimer: randomRange(world.rng, 1.2, 2.4),
+    burstTimer: randomRange(world.rng, 1.8, 2.6),
+    spiralAngle: randomRange(world.rng, 0, Math.PI * 2),
     chargeState: 'hunt',
     chargeTimer: randomRange(world.rng, 1.0, 2.0),
     chargeX: 0,
     chargeY: 0,
     phase: 1,
-  });
+  };
+  // One in ten ordinary foes arrives elite: tougher, faster, golden,
+  // worth triple — the eye learns to hunt the halo.
+  if (rollElite(world, kind)) applyElite(enemy);
+  world.enemies.push(enemy);
 }
 
 function fireEnemyBullet(world, x, y, angle, speed) {
@@ -347,6 +366,9 @@ function firePlayerBullet(world, angle, sounds) {
     radius: BULLET_RADIUS,
     damage: 1 + (world.upgrades.heavy || 0),
     life: 1.2,
+    pierce: bulletPierce(world),
+    homing: bulletHomes(world),
+    hits: new Set(),
   });
   world.shotsFired++;
   if (sounds) sounds.shoot();
@@ -416,14 +438,19 @@ function addFloater(world, x, y, text, color) {
 
 export function awardKill(world, enemy, byBomb) {
   const base = ENEMY_SCORES[enemy.kind] || 50;
-  const gained = base * world.multiplier;
+  const eliteBonus = enemy.elite ? ELITE_SCORE_MULTIPLIER : 1;
+  const gained = base * eliteBonus * world.multiplier;
   world.score += gained;
   world.kills++;
   world.combo++;
   world.maxCombo = Math.max(world.maxCombo, world.combo);
   world.comboTimer = COMBO_WINDOW_SECONDS;
   world.multiplier = Math.min(MAX_COMBO_MULTIPLIER, 1 + Math.floor(world.combo / 4));
-  addFloater(world, enemy.x, enemy.y, '+' + gained, '#ffe45e');
+  addFloater(world, enemy.x, enemy.y, '+' + gained, enemy.elite ? '#ffd23e' : '#ffe45e');
+  if (enemy.elite) {
+    world.elitesSlain++;
+    if (world.elitesSlain >= 5) unlockFeat(world, 'elite-hunter');
+  }
   if (world.combo >= 10) unlockFeat(world, 'combo-10');
   if (world.kills >= 100) unlockFeat(world, 'century');
   if (world.score >= 10000) unlockFeat(world, 'sharpshooter');
@@ -447,6 +474,33 @@ export function awardKill(world, enemy, byBomb) {
       });
     }
   }
+  if (enemy.kind === 'herald') {
+    world.heraldKills++;
+    unlockFeat(world, 'herald-slayer');
+    world.score += 1000;
+    addFloater(world, enemy.x, enemy.y - 50, 'HERALD DOWN! +1000', '#c96bff');
+    burstParticles(world, enemy.x, enemy.y, 'herald', 80);
+    for (let i = 0; i < 3; i++) {
+      world.powerups.push({
+        kind: randomPick(world.rng, ['spread', 'shield', 'bomb']),
+        x: enemy.x + randomRange(world.rng, -40, 40),
+        y: enemy.y + randomRange(world.rng, -40, 40),
+        vx: randomRange(world.rng, -30, 30),
+        vy: randomRange(world.rng, -30, 30),
+        radius: 14,
+        life: 12,
+        pulse: 0,
+      });
+    }
+  }
+  if (enemy.kind === 'bomber') {
+    // The keg bursts into a ring of embers as it dies — the price of a
+    // point-blank kill. A bomb's own clear wipes the ring right after.
+    for (let i = 0; i < 6; i++) {
+      const angle = (i / 6) * Math.PI * 2;
+      fireEnemyBullet(world, enemy.x, enemy.y, angle, ENEMY_BULLET_SPEED * 0.9);
+    }
+  }
   if (enemy.kind === 'splitter') {
     for (let i = 0; i < 2; i++) {
       world.enemies.push({
@@ -467,8 +521,8 @@ export function awardKill(world, enemy, byBomb) {
       });
     }
   }
-  // A slain enemy sometimes leaves a gift behind.
-  if (!byBomb && randomChance(world.rng, 0.14)) {
+  // A slain enemy sometimes leaves a gift behind — an elite always does.
+  if (!byBomb && (enemy.elite || randomChance(world.rng, 0.14))) {
     const kind = randomPick(world.rng, ['spread', 'shield', 'bomb']);
     world.powerups.push({
       kind,
@@ -483,7 +537,7 @@ export function awardKill(world, enemy, byBomb) {
   }
 }
 
-export function hurtPlayer(world, sounds) {
+export function hurtPlayer(world, sounds, cause) {
   const p = world.player;
   if (p.invulnTimer > 0 || world.mode !== 'playing') return;
   if (p.shield) {
@@ -506,6 +560,9 @@ export function hurtPlayer(world, sounds) {
   if (sounds) sounds.playerHurt();
   if (world.lives <= 0) {
     world.mode = 'over';
+    // The game over screen names what killed the warden — every death
+    // gets its reason, so the next run knows what to dodge.
+    world.deathCause = cause || 'the ember horde';
     world.bestScore = Math.max(world.bestScore, world.score);
     world.bestFeats = Math.max(world.bestFeats, world.feats.length);
     burstParticles(world, p.x, p.y, 'player', 60);
@@ -588,6 +645,31 @@ function steerEnemy(world, enemy, dt) {
         enemy.chargeTimer = randomRange(world.rng, 1.2, 2.2);
       }
     }
+  } else if (enemy.kind === 'bomber') {
+    // A slow powder keg that drifts at the warden and pulses as it
+    // closes in — kill it at range, because up close it bursts into
+    // a ring of embers when it dies.
+    enemy.wobble += dt * 6;
+    const pulse = 1 + Math.sin(enemy.wobble) * 0.25;
+    enemy.vx = (dx / dist) * enemy.speed * pulse;
+    enemy.vy = (dy / dist) * enemy.speed * pulse;
+  } else if (enemy.kind === 'herald') {
+    // The Storm Herald weaves a spiral stream and answers with aimed
+    // bursts. Below half health it doubles its tempo — the enraged storm.
+    if (enemy.health <= enemy.maxHealth / 2 && enemy.phase === 1) {
+      enemy.phase = 2;
+      world.message = 'THE HERALD UNLEASHES THE STORM!';
+      world.messageTimer = 1.4;
+    }
+    enemy.wobble += dt * (enemy.phase >= 2 ? 1.1 : 0.7);
+    const targetX = ARENA_WIDTH / 2 + Math.sin(enemy.wobble) * 420;
+    const targetY = 190 + Math.cos(enemy.wobble * 0.6) * 80;
+    enemy.vx = (targetX - enemy.x) * 0.9;
+    enemy.vy = (targetY - enemy.y) * 0.9;
+    enemy.fireTimer -= dt;
+    if (enemy.fireTimer <= 0) fireHeraldSpiral(world, enemy);
+    enemy.burstTimer -= dt;
+    if (enemy.burstTimer <= 0) fireHeraldBurst(world, enemy);
   } else if (enemy.kind === 'boss') {
     // The Sovereign drifts across the top third, strafing in a slow sine,
     // and fires radial volleys. Below half health it turns faster and
@@ -612,6 +694,7 @@ function steerEnemy(world, enemy, dt) {
   enemy.y += enemy.vy * dt;
   enemy.angle = Math.atan2(enemy.vy, enemy.vx);
   if (enemy.flashTimer > 0) enemy.flashTimer -= dt;
+  if (enemy.orbitalTimer > 0) enemy.orbitalTimer -= dt;
 }
 
 export function updateWorld(world, controls, dt, sounds) {
@@ -685,6 +768,7 @@ export function updateWorld(world, controls, dt, sounds) {
       beginWave(world, 1, sounds);
     } else if (world.betweenTimer <= 0) {
       if (world.hitsThisWave === 0 && world.wave >= 1) unlockFeat(world, 'flawless');
+      if (isSurgeWave(world.wave)) unlockFeat(world, 'surge-survivor');
       world.score += WAVE_CLEAR_BONUS;
       addFloater(world, ARENA_WIDTH / 2, ARENA_HEIGHT / 2 - 60, 'WAVE BONUS +' + WAVE_CLEAR_BONUS, '#39ff88');
       openUpgradeDraft(world, world.wave + 1);
@@ -699,12 +783,15 @@ export function updateWorld(world, controls, dt, sounds) {
     world.spawnTimer -= dt;
     if (world.spawnTimer <= 0) {
       spawnEnemy(world, world.spawnQueue.shift());
-      world.spawnTimer = Math.max(0.18, 0.78 - world.wave * 0.05);
+      world.spawnTimer = isSurgeWave(world.wave)
+        ? surgeSpawnInterval(world.wave)
+        : Math.max(0.18, 0.78 - world.wave * 0.05);
     }
   }
 
-  // Bullets fly straight and die at the arena wall.
+  // Bullets fly straight and die at the arena wall — unless they home.
   for (const bullet of world.bullets) {
+    if (bullet.homing) steerHomingBullet(world, bullet, dt);
     bullet.x += bullet.vx * dt;
     bullet.y += bullet.vy * dt;
     bullet.life -= dt;
@@ -715,18 +802,43 @@ export function updateWorld(world, controls, dt, sounds) {
 
   for (const enemy of world.enemies) steerEnemy(world, enemy, dt);
 
-  // Bullet hits: one bullet, one enemy, then the bullet is spent.
+  // Orbital blades circle the warden and cut whatever they touch, once
+  // per foe per third of a second — the blades never one-shot a boss.
+  updateOrbitals(world, dt);
+  const orbitalKills = new Set();
+  if (world.orbitals.length > 0) {
+    for (const blade of orbitalBladePositions(world)) {
+      for (let ei = 0; ei < world.enemies.length; ei++) {
+        const enemy = world.enemies[ei];
+        if ((enemy.orbitalTimer || 0) > 0) continue;
+        const dx = blade.x - enemy.x;
+        const dy = blade.y - enemy.y;
+        const reach = enemy.radius + 14;
+        if (dx * dx + dy * dy < reach * reach) {
+          enemy.health -= 1;
+          enemy.flashTimer = 0.12;
+          enemy.orbitalTimer = 0.35;
+          burstParticles(world, blade.x, blade.y, enemy.kind, 3);
+          if (enemy.health <= 0) orbitalKills.add(ei);
+        }
+      }
+    }
+  }
+
+  // Bullet hits: one bullet, one enemy, then the bullet is spent —
+  // unless it pierces, in which case it flies on through its next foes.
   const spentBullets = new Set();
-  const deadEnemies = new Set();
+  const deadEnemies = new Set(orbitalKills);
   for (let bi = 0; bi < world.bullets.length; bi++) {
     const bullet = world.bullets[bi];
     for (let ei = 0; ei < world.enemies.length; ei++) {
       const enemy = world.enemies[ei];
+      if (bullet.hits.has(enemy)) continue;
       const dx = bullet.x - enemy.x;
       const dy = bullet.y - enemy.y;
       const reach = bullet.radius + enemy.radius;
       if (dx * dx + dy * dy < reach * reach) {
-        spentBullets.add(bi);
+        bullet.hits.add(enemy);
         enemy.health -= bullet.damage || 1;
         enemy.flashTimer = 0.12;
         burstParticles(world, bullet.x, bullet.y, enemy.kind, 4);
@@ -735,6 +847,11 @@ export function updateWorld(world, controls, dt, sounds) {
         } else if (sounds) {
           sounds.enemyHit();
         }
+        if (bullet.pierce > 0) {
+          bullet.pierce--;
+          continue;
+        }
+        spentBullets.add(bi);
         break;
       }
     }
@@ -771,7 +888,7 @@ export function updateWorld(world, controls, dt, sounds) {
   }
   if (bulletHitIndex >= 0) {
     world.enemyBullets.splice(bulletHitIndex, 1);
-    hurtPlayer(world, sounds);
+    hurtPlayer(world, sounds, 'enemy fire');
     if (world.mode !== 'playing') return;
   }
 
@@ -787,11 +904,12 @@ export function updateWorld(world, controls, dt, sounds) {
   if (touched.length > 0) {
     const first = world.enemies[touched[0]];
     burstParticles(world, first.x, first.y, first.kind, 12);
-    // Ramming burns a normal foe out, but the Sovereign is too massive
-    // to die by touch — it stays, and the warden still takes the hit.
-    const burnable = touched.filter((i) => world.enemies[i].kind !== 'boss');
+    // Ramming burns a normal foe out, but the Sovereign and the Herald
+    // are too massive to die by touch — they stay, and the warden
+    // still takes the hit.
+    const burnable = touched.filter((i) => world.enemies[i].kind !== 'boss' && world.enemies[i].kind !== 'herald');
     world.enemies = world.enemies.filter((_, i) => !burnable.includes(i));
-    hurtPlayer(world, sounds);
+    hurtPlayer(world, sounds, first.kind);
     if (world.mode !== 'playing') return;
   }
 

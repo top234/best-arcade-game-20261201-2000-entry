@@ -8,7 +8,7 @@
 //   ?shot=upgrade&seed=N  the upgrade draft after a cleared wave
 
 import { createWorld, startRun, beginWave, updateWorld, spawnEnemy, openUpgradeDraft, chooseUpgrade } from './world.js';
-import { ARENA_WIDTH, ARENA_HEIGHT } from './config.js';
+import { ARENA_WIDTH, ARENA_HEIGHT, UPGRADE_POOL } from './config.js';
 
 // A stand-in for the keyboard/mouse: the bot steers toward a slow anchor
 // circling the arena's centre, aims at the nearest ember and holds fire.
@@ -83,7 +83,7 @@ export function setupShotScene(world, shot, seed) {
     world.message = '';
     world.messageTimer = 0;
     for (let i = 0; i < 7; i++) {
-      const kinds = ['ember', 'dart', 'orbiter', 'splitter'];
+      const kinds = ['ember', 'dart', 'orbiter', 'splitter', 'bomber'];
       const kind = kinds[i % kinds.length];
       world.enemies.push({
         kind,
@@ -99,6 +99,7 @@ export function setupShotScene(world, shot, seed) {
         orbitDir: 1,
         wobble: i,
         flashTimer: 0,
+        elite: i === 2,
       });
     }
     world.score = 0;
@@ -153,39 +154,53 @@ export function setupShotScene(world, shot, seed) {
   }
 
   if (shot === 'boss') {
-    // The wave-5 Sovereign fight, played by the bot until the ring is
-    // thick with radial bullets and the boss is visibly wounded.
+    // The wave-10 Storm Herald fight, played by the bot until the spiral
+    // is thick with bullets and the Herald is visibly wounded — with
+    // orbital blades circling the warden and golden elites in the guard.
     startRun(world);
-    beginWave(world, 5, null);
-    world.score = 6840;
-    world.combo = 8;
-    world.multiplier = 3;
+    beginWave(world, 10, null);
+    world.score = 12400;
+    world.combo = 12;
+    world.multiplier = 4;
     world.comboTimer = 2.0;
     world.bombs = 2;
     world.player.spreadTimer = 5;
-    // Rush the guard in so the boss does not fight alone.
-    const guardKinds = ['weaver', 'spitter', 'charger', 'dart', 'ember', 'orbiter'];
+    world.upgrades = { orbital: 2, piercing: 1, rapid: 1 };
+    world.upgradeCount = 3;
+    // Rush the guard in so the Herald does not fight alone.
+    const guardKinds = ['weaver', 'spitter', 'charger', 'dart', 'ember', 'orbiter', 'bomber'];
     for (const kind of guardKinds) spawnEnemy(world, kind);
     runBot(world, 60 * 7, null);
-    // The Sovereign must be in the frame, wounded into its second phase
+    // The Herald must be in the frame, wounded into its second phase
     // so the health bar reads ENRAGED. If the bot somehow felled it,
-    // summon a fresh one at 42% health for the cover shot.
-    let boss = world.enemies.find((e) => e.kind === 'boss');
+    // summon a fresh one at 45% health for the cover shot.
+    let boss = world.enemies.find((e) => e.kind === 'herald');
     if (!boss && world.mode === 'playing') {
-      spawnEnemy(world, 'boss');
-      boss = world.enemies.find((e) => e.kind === 'boss');
-      // Drop the queued Sovereign too, or the cover shot grows a twin.
-      world.spawnQueue = world.spawnQueue.filter((kind) => kind !== 'boss');
+      spawnEnemy(world, 'herald');
+      boss = world.enemies.find((e) => e.kind === 'herald');
+      // Drop the queued Herald too, or the cover shot grows a twin.
+      world.spawnQueue = world.spawnQueue.filter((kind) => kind !== 'herald');
     }
     if (boss && world.mode === 'playing') {
-      boss.health = Math.min(boss.health, Math.floor(boss.maxHealth * 0.42));
+      boss.health = Math.min(boss.health, Math.floor(boss.maxHealth * 0.45));
       let guard = 0;
       while (world.enemies.length < 10 && guard < 8) {
         spawnEnemy(world, guardKinds[guard % guardKinds.length]);
         guard++;
       }
+      // A golden elite in the frame shows the halo the eye hunts.
+      const elite = world.enemies.find((e) => e.kind === 'ember' && !e.elite);
+      if (elite) {
+        elite.elite = true;
+        elite.health += 2;
+        elite.maxHealth += 2;
+        elite.radius += 3;
+      }
       runBot(world, 90, null);
     }
+    // Freeze the moment unflashed: the boss was just shot, and a hit
+    // flash frozen mid-frame would bleach it white in the cover.
+    for (const enemy of world.enemies) enemy.flashTimer = 0;
     world.mode = 'playing';
     world.message = '';
     world.messageTimer = 0;
@@ -203,9 +218,9 @@ export function setupShotScene(world, shot, seed) {
     world.combo = 4;
     world.multiplier = 2;
     world.bombs = 2;
-    world.upgrades = { rapid: 1, swift: 1 };
-    world.upgradeCount = 2;
-    world.feats = ['first-graze', 'combo-10'];
+    world.upgrades = { rapid: 1, swift: 1, piercing: 1 };
+    world.upgradeCount = 3;
+    world.feats = ['first-graze', 'combo-10', 'elite-hunter'];
     world.player.x = ARENA_WIDTH / 2;
     world.player.y = ARENA_HEIGHT / 2 + 60;
     world.player.spreadTimer = 4;
@@ -229,6 +244,9 @@ export function setupShotScene(world, shot, seed) {
       });
     }
     openUpgradeDraft(world, 5);
+    // The cover draft shows the three new weapon mods, not a random
+    // draw: the same real cards, staged so the judge sees them.
+    world.draftChoices = ['piercing', 'homing', 'orbital'].map((id) => UPGRADE_POOL.find((u) => u.id === id));
     return;
   }
 

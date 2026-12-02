@@ -17,7 +17,7 @@ export const SPREAD_SHOT_SECONDS = 10;
 
 export const WAVE_CLEAR_BONUS = 250;
 export const COMBO_WINDOW_SECONDS = 2.5;
-export const MAX_COMBO_MULTIPLIER = 5;
+export const MAX_COMBO_MULTIPLIER = 8;
 
 export const BOMB_START_COUNT = 1;
 export const MAX_BOMBS = 3;
@@ -33,7 +33,9 @@ export const DASH_MIN_COOLDOWN_SECONDS = 1.1;
 export const BOSS_BASE_HEALTH = 70;
 export const BOSS_HEALTH_PER_WAVE = 6;
 export const BOSS_SCORE = 2000;
+export const HERALD_SCORE = 4000;
 export const BOSS_RADIUS = 46;
+export const HERALD_RADIUS = 52;
 export const ENEMY_BULLET_SPEED = 200;
 export const ENEMY_BULLET_RADIUS = 6;
 
@@ -43,6 +45,7 @@ export const GRAZE_DISTANCE = 16;
 export const GRAZE_SCORE = 15;
 
 // Points paid per enemy kind, before the combo multiplier is applied.
+// An elite pays triple its kind's score on top of the multiplier.
 export const ENEMY_SCORES = {
   ember: 50,
   dart: 80,
@@ -52,7 +55,9 @@ export const ENEMY_SCORES = {
   weaver: 110,
   spitter: 140,
   charger: 160,
+  bomber: 200,
   boss: BOSS_SCORE,
+  herald: HERALD_SCORE,
 };
 
 // How fast each kind closes in, and how tough it is.
@@ -65,7 +70,9 @@ export const ENEMY_TUNING = {
   weaver: { speed: 135, radius: 15, health: 2 },
   spitter: { speed: 70, radius: 18, health: 2 },
   charger: { speed: 120, radius: 16, health: 2 },
+  bomber: { speed: 60, radius: 20, health: 2 },
   boss: { speed: 55, radius: BOSS_RADIUS, health: BOSS_BASE_HEALTH },
+  herald: { speed: 50, radius: HERALD_RADIUS, health: BOSS_BASE_HEALTH },
 };
 
 // The upgrade draft: after every cleared wave the warden picks one of
@@ -79,9 +86,12 @@ export const UPGRADE_POOL = [
   { id: 'dash', name: 'DASH COOLDOWN', desc: 'Dash recharges faster', max: 3 },
   { id: 'bombs', name: 'BOMB RACK', desc: '+1 max bomb, +1 now', max: 2 },
   { id: 'spread', name: 'WIDE SPREAD', desc: '+1 bullet per volley', max: 3 },
+  { id: 'piercing', name: 'PIERCING SHOTS', desc: 'Bullets pass +1 foe', max: 2 },
+  { id: 'homing', name: 'HOMING ROUNDS', desc: 'Bullets curve at embers', max: 2 },
+  { id: 'orbital', name: 'ORBITAL BLADES', desc: '+1 blade circling you', max: 3 },
 ];
 
-// Twelve feats tracked across one run, shown on the title and game-over
+// Sixteen feats tracked across one run, shown on the title and game-over
 // screens. Each has a check the world runs when its moment arrives.
 export const FEAT_DEFS = [
   { id: 'first-graze', name: 'FIRST GRAZE', desc: 'Graze an ember' },
@@ -96,6 +106,10 @@ export const FEAT_DEFS = [
   { id: 'bomb-squad', name: 'BOMB SQUAD', desc: 'Burn 8 foes with one bomb' },
   { id: 'grazer', name: 'GRAZE ARTIST', desc: 'Graze 25 times in one run' },
   { id: 'full-build', name: 'FULL BUILD', desc: 'Collect 5 upgrades' },
+  { id: 'elite-hunter', name: 'ELITE HUNTER', desc: 'Slay 5 elite embers' },
+  { id: 'herald-slayer', name: 'HERALD SLAYER', desc: 'Defeat the Storm Herald' },
+  { id: 'surge-survivor', name: 'SURGE SURVIVOR', desc: 'Clear an Ember Surge wave' },
+  { id: 'weapon-master', name: 'WEAPON MASTER', desc: 'Hold 3 weapon mods' },
 ];
 
 export const PALETTE = {
@@ -116,7 +130,9 @@ export const PALETTE = {
   weaver: '#2affd5',
   spitter: '#a4ff4d',
   charger: '#ff3355',
+  bomber: '#ff8c1a',
   boss: '#ffb400',
+  herald: '#c96bff',
   enemyBullet: '#ff5ce1',
   powerSpread: '#39ff88',
   powerShield: '#4dc3ff',

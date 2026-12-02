@@ -15,7 +15,9 @@ const ENEMY_COLORS = {
   weaver: PALETTE.weaver,
   spitter: PALETTE.spitter,
   charger: PALETTE.charger,
+  bomber: PALETTE.bomber,
   boss: PALETTE.boss,
+  herald: PALETTE.herald,
 };
 
 export function drawBackground(ctx, world) {
@@ -110,6 +112,17 @@ function drawPlayerShip(ctx, world) {
 
 function drawEnemy(ctx, enemy) {
   const color = ENEMY_COLORS[enemy.kind] || PALETTE.ember;
+  // An elite wears a gold halo, so the eye hunts it across the arena.
+  if (enemy.elite) {
+    ctx.save();
+    ctx.strokeStyle = '#ffd23e';
+    ctx.globalAlpha = 0.75 + 0.25 * Math.sin(enemy.wobble * 3);
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(enemy.x, enemy.y, enemy.radius + 9, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
   ctx.save();
   ctx.translate(enemy.x, enemy.y);
   ctx.shadowColor = color;
@@ -179,6 +192,60 @@ function drawEnemy(ctx, enemy) {
     ctx.lineTo(-6, 0);
     ctx.lineTo(-14, -13);
     ctx.closePath();
+    ctx.fill();
+  } else if (enemy.kind === 'bomber') {
+    // A dark powder keg with a sparking fuse: kill it at range.
+    const pulse = 1 + Math.sin(enemy.wobble) * 0.12;
+    ctx.beginPath();
+    ctx.arc(0, 0, enemy.radius * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = '#ffd23e';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(0, -enemy.radius);
+    ctx.quadraticCurveTo(10, -enemy.radius - 12, 16 + Math.sin(enemy.wobble * 2) * 3, -enemy.radius - 14);
+    ctx.stroke();
+    ctx.fillStyle = '#fff3d6';
+    ctx.beginPath();
+    ctx.arc(16 + Math.sin(enemy.wobble * 2) * 3, -enemy.radius - 14, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#101018';
+    ctx.beginPath();
+    ctx.arc(-6, -4, 4, 0, Math.PI * 2);
+    ctx.arc(6, -4, 4, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (enemy.kind === 'herald') {
+    // The Storm Herald: a huge violet star with a storm crown, twin to
+    // the Sovereign's gold — the same shape, a colder colour.
+    const crown = enemy.phase >= 2 ? '#ff3355' : '#c96bff';
+    ctx.beginPath();
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2 + enemy.wobble * 0.15;
+      const r = i % 2 === 0 ? enemy.radius + 10 : enemy.radius - 6;
+      ctx[i === 0 ? 'moveTo' : 'lineTo'](Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.fillStyle = crown;
+    ctx.beginPath();
+    for (let i = -2; i <= 2; i++) {
+      const cx = i * 16;
+      ctx.moveTo(cx - 8, -enemy.radius + 6);
+      ctx.lineTo(cx, -enemy.radius - 18 + Math.abs(i) * 4);
+      ctx.lineTo(cx + 8, -enemy.radius + 6);
+    }
+    ctx.fill();
+    ctx.fillStyle = '#f3e8ff';
+    ctx.beginPath();
+    ctx.arc(-16, -6, 7, 0, Math.PI * 2);
+    ctx.arc(16, -6, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#1a0b2e';
+    ctx.beginPath();
+    ctx.arc(-16, -6, 3, 0, Math.PI * 2);
+    ctx.arc(16, -6, 3, 0, Math.PI * 2);
     ctx.fill();
   } else if (enemy.kind === 'boss') {
     // The Ember Sovereign: a huge crowned ember with burning eyes.
@@ -252,7 +319,7 @@ function drawEnemy(ctx, enemy) {
   }
   ctx.restore();
 
-  if (enemy.maxHealth > 1 && enemy.health < enemy.maxHealth && enemy.kind !== 'boss') {
+  if (enemy.maxHealth > 1 && enemy.health < enemy.maxHealth && enemy.kind !== 'boss' && enemy.kind !== 'herald') {
     ctx.fillStyle = 'rgba(255,255,255,0.25)';
     ctx.fillRect(enemy.x - 16, enemy.y - enemy.radius - 10, 32, 4);
     ctx.fillStyle = '#39ff88';
@@ -338,6 +405,28 @@ export function drawWorld(ctx, world) {
 
   if (world.mode !== 'over') drawPlayerShip(ctx, world);
 
+  // Orbital blades: cyan arcs circling the warden, one per blade.
+  if (world.orbitals && world.orbitals.length > 0) {
+    const p = world.player;
+    for (const blade of world.orbitals) {
+      const bx = p.x + Math.cos(blade.angle) * 64;
+      const by = p.y + Math.sin(blade.angle) * 64;
+      ctx.save();
+      ctx.shadowColor = '#2affd5';
+      ctx.shadowBlur = 14;
+      ctx.fillStyle = '#2affd5';
+      ctx.translate(bx, by);
+      ctx.rotate(blade.angle + Math.PI / 2);
+      ctx.beginPath();
+      ctx.moveTo(12, 0);
+      ctx.lineTo(-10, 7);
+      ctx.lineTo(-10, -7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
   ctx.font = 'bold 20px monospace';
   ctx.textAlign = 'center';
   for (const floater of world.floaters) {
@@ -395,9 +484,13 @@ export function drawHud(ctx, world) {
   ctx.font = 'bold 40px monospace';
   ctx.fillText(String(world.score).padStart(6, '0'), ARENA_WIDTH / 2, 50);
   if (world.multiplier > 1) {
-    ctx.fillStyle = '#ffe45e';
+    ctx.fillStyle = world.multiplier >= 5 ? '#ff9f1c' : '#ffe45e';
     ctx.font = 'bold 18px monospace';
-    ctx.fillText('COMBO x' + world.multiplier, ARENA_WIDTH / 2, 68);
+    ctx.fillText(
+      'COMBO x' + world.multiplier + (world.multiplier >= 5 ? ' — BLAZING' : ''),
+      ARENA_WIDTH / 2,
+      68,
+    );
   }
 
   ctx.textAlign = 'right';
@@ -417,28 +510,33 @@ export function drawHud(ctx, world) {
 
   // Active build, one line along the bottom: which upgrades the warden
   // has stacked this run, so a build is always readable at a glance.
-  if (world.upgradeCount > 0) {
+  if (world.upgradeCount > 0 || world.elitesSlain > 0) {
     ctx.textAlign = 'center';
     ctx.fillStyle = '#39ff88';
     ctx.font = 'bold 14px monospace';
     const names = Object.keys(world.upgrades).map((id) => id.toUpperCase()).join(' · ');
-    ctx.fillText('BUILD ' + world.upgradeCount + '  ' + names, ARENA_WIDTH / 2, ARENA_HEIGHT - 14);
+    const build = world.upgradeCount > 0 ? 'BUILD ' + world.upgradeCount + '  ' + names : '';
+    const elites = world.elitesSlain > 0 ? 'ELITES SLAIN ' + world.elitesSlain : '';
+    ctx.fillText([build, elites].filter(Boolean).join('   —   '), ARENA_WIDTH / 2, ARENA_HEIGHT - 14);
   }
 
-  // The Sovereign's health bar, stretched across the bottom of the
-  // screen — the boss itself roams the top, so the bar never covers it.
-  const boss = world.enemies.find((e) => e.kind === 'boss');
+  // The boss health bar, stretched across the bottom of the screen —
+  // the boss itself roams the top, so the bar never covers it. The
+  // Sovereign's bar is gold, the Herald's violet.
+  const boss = world.enemies.find((e) => e.kind === 'boss' || e.kind === 'herald');
   if (boss) {
     const barW = 560;
     const barX = (ARENA_WIDTH - barW) / 2;
     const barY = ARENA_HEIGHT - 80;
+    const bossColor = boss.kind === 'herald' ? '#c96bff' : '#ffb400';
+    const bossName = boss.kind === 'herald' ? 'STORM HERALD' : 'EMBER SOVEREIGN';
     ctx.textAlign = 'center';
-    ctx.fillStyle = boss.phase >= 2 ? '#ff3355' : '#ffb400';
+    ctx.fillStyle = boss.phase >= 2 ? '#ff3355' : bossColor;
     ctx.font = 'bold 16px monospace';
-    ctx.fillText('EMBER SOVEREIGN' + (boss.phase >= 2 ? ' — ENRAGED' : ''), ARENA_WIDTH / 2, barY + 6);
+    ctx.fillText(bossName + (boss.phase >= 2 ? ' — ENRAGED' : ''), ARENA_WIDTH / 2, barY + 6);
     ctx.fillStyle = 'rgba(0,0,0,0.55)';
     ctx.fillRect(barX, barY + 16, barW, 14);
-    ctx.fillStyle = boss.phase >= 2 ? '#ff3355' : '#ffb400';
+    ctx.fillStyle = boss.phase >= 2 ? '#ff3355' : bossColor;
     ctx.fillRect(barX, barY + 16, barW * Math.max(0, boss.health / boss.maxHealth), 14);
     ctx.strokeStyle = 'rgba(255,255,255,0.5)';
     ctx.lineWidth = 1;
@@ -522,7 +620,7 @@ export function drawUpgradeScreen(ctx, world) {
   }
   ctx.fillStyle = PALETTE.textDim;
   ctx.font = '17px monospace';
-  ctx.fillText('FEATS  ' + world.feats.length + ' / 12', ARENA_WIDTH / 2, 552);
+  ctx.fillText('FEATS  ' + world.feats.length + ' / 16', ARENA_WIDTH / 2, 552);
 }
 
 export function drawTitleScreen(ctx, world) {
@@ -532,16 +630,18 @@ export function drawTitleScreen(ctx, world) {
     '',
     'WASD / ARROWS — fly      MOUSE — aim      HOLD CLICK — fire',
     'SPACE — bomb      SHIFT — dash      P — pause',
-    'Grab x3, shield and bomb pickups. Chain kills for combo up to x5.',
-    'Graze an ember without touching it for a risk bonus.',
-    'Every 5th wave the EMBER SOVEREIGN comes — beat it, pick an upgrade.',
+    'Chain kills for combo up to x8. Graze an ember for a risk bonus.',
+    'Golden elites pay triple. Bombers burst when they die — keep range.',
+    'Every 4th wave is an EMBER SURGE. Every 5th wave a boss comes:',
+    'the EMBER SOVEREIGN, then the STORM HERALD on wave 10.',
+    'Draft piercing rounds, homing rounds and orbital blades.',
     '',
     'PRESS ENTER OR CLICK TO PLAY',
   ]);
   ctx.fillStyle = PALETTE.textDim;
   ctx.font = 'bold 18px monospace';
   ctx.fillText(
-    'FEATS  ' + world.bestFeats + ' / 12  —  GRAZE · COMBO x10 · BOSS SLAYER · FLAWLESS WAVE',
+    'FEATS  ' + world.bestFeats + ' / 16  —  GRAZE · COMBO x10 · ELITE HUNTER · HERALD SLAYER',
     ARENA_WIDTH / 2,
     y + 10,
   );
@@ -562,7 +662,7 @@ export function drawPausedScreen(ctx, world) {
     }
     lines.push('');
   }
-  lines.push('FEATS  ' + world.feats.length + ' / 12');
+  lines.push('FEATS  ' + world.feats.length + ' / 16');
   lines.push('');
   lines.push('PRESS P TO RESUME');
   drawCenterPanel(ctx, 'PAUSED', PALETTE.textMain, lines);
@@ -573,13 +673,13 @@ export function drawGameOverScreen(ctx, world) {
   const lines = [
     'The embers take the arena... this time.',
     '',
+    'SLAIN BY  ' + (world.deathCause || 'the ember horde').toUpperCase(),
     'FINAL SCORE  ' + world.score,
     'WAVE REACHED  ' + Math.max(1, world.wave) + '      EMBERS BURNED  ' + world.kills,
-    'CLOSE GRAZES  ' + world.grazes + '      BOSSES SLAIN  ' + world.bossKills,
-    'BEST COMBO  x' + Math.max(1, world.maxCombo) + '      DASHES  ' + world.dashes,
+    'CLOSE GRAZES  ' + world.grazes + '      BOSSES SLAIN  ' + (world.bossKills + world.heraldKills),
+    'BEST COMBO  x' + Math.max(1, world.maxCombo) + '      ELITES SLAIN  ' + world.elitesSlain + '      DASHES  ' + world.dashes,
     '',
-    'FEATS  ' + world.feats.length + ' / 12' + (world.feats.length > 0 ? '  —  ' + world.feats.map(featName).join(', ') : ''),
-    '',
+    'FEATS  ' + world.feats.length + ' / 16' + (world.feats.length > 0 ? '  —  ' + world.feats.map(featName).join(', ') : ''),
     'PRESS R TO PLAY AGAIN',
   ];
   const y = drawCenterPanel(ctx, 'GAME OVER', '#ff3b30', lines);
